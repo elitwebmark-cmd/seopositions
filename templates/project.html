@@ -3,14 +3,17 @@
 <section class="wrap">
 <header class="page-h"><h1>⚙ {{ project.name }}</h1>
   <div class="actions">
-    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;">
+    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;"
+          onsubmit="if(this.dataset.sent){return false;} if(!confirm('Запустити зйом ({{ project.provider or 'serper' }})?'))return false; this.dataset.sent=1; this.querySelector('button').disabled=true; this.querySelector('button').textContent='▶ Запущено…';">
       <button class="btn success" title="Знімає через провайдер, вибраний у налаштуваннях проєкту ({{ project.provider or 'serper' }})">▶ Зняти ({{ project.provider or 'serper' }})</button>
     </form>
-    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;">
+    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;"
+          onsubmit="if(this.dataset.sent){return false;} if(!confirm('Запустити одноразовий зйом Serper?'))return false; this.dataset.sent=1; this.querySelector('button').disabled=true; this.querySelector('button').textContent='▶ Serper…';">
       <input type="hidden" name="provider" value="serper">
       <button class="btn" title="Разовий знімок через Serper.dev (не змінює налаштування)">▶ Serper</button>
     </form>
-    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;">
+    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;"
+          onsubmit="if(this.dataset.sent){return false;} if(!confirm('Запустити одноразовий зйом DataForSEO? Це витратить кредити.'))return false; this.dataset.sent=1; this.querySelector('button').disabled=true; this.querySelector('button').textContent='▶ DataForSEO…';">
       <input type="hidden" name="provider" value="dataforseo">
       <button class="btn" title="Разовий знімок через DataForSEO SERP API (не змінює налаштування)">▶ DataForSEO</button>
     </form>

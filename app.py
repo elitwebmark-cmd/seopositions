@@ -42,6 +42,11 @@ def require_auth(request: Request):
 @app.on_event("startup")
 async def startup():
     db.init_db()
+    # Clean up stale 'running' snapshots (left behind by a previous process crash/restart).
+    # Their async tasks are gone — mark them as error so UI doesn't spin forever.
+    db.execute(
+        "UPDATE snapshots SET status='error', error='interrupted (process restart)', finished_at=datetime('now') WHERE status='running'"
+    )
     load_schedules()
     scheduler.start()
     _asyncio.create_task(tgbot.poll_loop())
@@ -313,6 +318,17 @@ async def run_now(pid: int, request: Request, bg: BackgroundTasks, provider: str
         except Exception as e: print("run err", e)
     bg.add_task(_wrap)
     return RedirectResponse(f"/admin/project/{pid}", 303)
+
+@app.post("/admin/snapshot/{sid}/delete")
+async def snapshot_del(sid: int, request: Request):
+    """Delete a snapshot (and all its rankings via cascade). Handy for cleaning up duplicates
+    or interrupted runs without touching SQLite directly."""
+    require_auth(request)
+    snap = db.one("SELECT project_id FROM snapshots WHERE id=?", (sid,))
+    if not snap:
+        raise HTTPException(404)
+    db.execute("DELETE FROM snapshots WHERE id=?", (sid,))
+    return RedirectResponse(f"/admin/project/{snap['project_id']}", 303)
 
 @app.get("/healthz")
 async def health():
