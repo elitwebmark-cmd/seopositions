@@ -1,13 +1,63 @@
-"""DataForSEO — Google Ads Search Volume API."""
-import os, base64, httpx, asyncio
+"""DataForSEO — Google Ads Search Volume API + SERP (Google Organic) API."""
+import os, base64, json, httpx, asyncio
+from urllib.parse import urlparse
 from db import tx, query, one
 
 LOGIN = os.environ.get("DATAFORSEO_LOGIN", "")
 PASSWORD = os.environ.get("DATAFORSEO_PASSWORD", "")
 API = "https://api.dataforseo.com/v3/keywords_data/google_ads/search_volume/live"
+SERP_API = "https://api.dataforseo.com/v3/serp/google/organic/live/advanced"
+LOCATIONS_API = "https://api.dataforseo.com/v3/serp/google/locations"
 
 # Ukraine location
 LOCATION_CODE = int(os.environ.get("DATAFORSEO_LOCATION", "2804"))
+
+# Map our project.hl → DataForSEO language_code
+LANG_MAP = {"uk": "uk", "ru": "ru", "en": "en", "pl": "pl", "de": "de"}
+
+# Map common UA_LOCATIONS → DataForSEO location_code (Google Geo Targets)
+# Codes checked against DataForSEO /v3/serp/google/locations
+UA_LOCATION_CODES = {
+    "Ukraine": 2804,
+    "Kyiv, Kyiv city, Ukraine": 1012852,
+    "Kharkiv, Kharkiv Oblast, Ukraine": 1012809,
+    "Odesa, Odesa Oblast, Ukraine": 1012903,
+    "Dnipro, Dnipropetrovsk Oblast, Ukraine": 1012707,
+    "Lviv, Lviv Oblast, Ukraine": 1012875,
+    "Zaporizhzhia, Zaporizhzhia Oblast, Ukraine": 1012946,
+    "Kryvyi Rih, Dnipropetrovsk Oblast, Ukraine": 1012870,
+    "Mykolaiv, Mykolaiv Oblast, Ukraine": 1012885,
+    "Mariupol, Donetsk Oblast, Ukraine": 1012879,
+    "Vinnytsia, Vinnytsia Oblast, Ukraine": 1012934,
+    "Kherson, Kherson Oblast, Ukraine": 1012810,
+    "Chernihiv, Chernihiv Oblast, Ukraine": 1012697,
+    "Poltava, Poltava Oblast, Ukraine": 1012910,
+    "Cherkasy, Cherkasy Oblast, Ukraine": 1012696,
+    "Khmelnytskyi, Khmelnytskyi Oblast, Ukraine": 1012813,
+    "Chernivtsi, Chernivtsi Oblast, Ukraine": 1012698,
+    "Zhytomyr, Zhytomyr Oblast, Ukraine": 1012950,
+    "Sumy, Sumy Oblast, Ukraine": 1012921,
+    "Rivne, Rivne Oblast, Ukraine": 1012915,
+    "Ivano-Frankivsk, Ivano-Frankivsk Oblast, Ukraine": 1012783,
+    "Kropyvnytskyi, Kirovohrad Oblast, Ukraine": 1012869,
+    "Ternopil, Ternopil Oblast, Ukraine": 1012928,
+    "Lutsk, Volyn Oblast, Ukraine": 1012876,
+    "Uzhhorod, Zakarpattia Oblast, Ukraine": 1012932,
+    "Donetsk, Donetsk Oblast, Ukraine": 1012715,
+    "Luhansk, Luhansk Oblast, Ukraine": 1012874,
+    "Sevastopol, Sevastopol city, Ukraine": 1012916,
+    "Simferopol, Autonomous Republic of Crimea, Ukraine": 1012917,
+}
+
+def location_to_code(location: str) -> int:
+    """Translate our human-readable location → DataForSEO location_code."""
+    if not location:
+        return LOCATION_CODE
+    # Exact match in map
+    if location in UA_LOCATION_CODES:
+        return UA_LOCATION_CODES[location]
+    # Fallback: country-wide Ukraine
+    return LOCATION_CODE
 
 def _auth_header():
     tok = base64.b64encode(f"{LOGIN}:{PASSWORD}".encode()).decode()
@@ -73,3 +123,97 @@ async def refresh_keyword_volume(keyword_id):
         with tx() as c:
             c.execute("UPDATE keywords SET volume=? WHERE id=?", (v, keyword_id))
     return v
+
+
+# ================= SERP tracking =================
+
+def _domain_of(url: str) -> str:
+    try:
+        d = urlparse(url).netloc.lower()
+        return d[4:] if d.startswith("www.") else d
+    except Exception:
+        return ""
+
+
+def _matches(result_url: str, target_domain: str) -> bool:
+    td = target_domain.lower().strip()
+    if td.startswith("http"):
+        td = urlparse(td).netloc
+    td = td[4:] if td.startswith("www.") else td
+    rd = _domain_of(result_url)
+    return rd == td or rd.endswith("." + td)
+
+
+async def _serp_one(client: httpx.AsyncClient, keyword: str, project: dict):
+    """One live SERP request. Returns parsed response dict (DataForSEO shape)."""
+    language = LANG_MAP.get((project.get("hl") or "uk").lower(), "uk")
+    loc_code = location_to_code(project.get("location") or "Ukraine")
+    body = [{
+        "keyword": keyword,
+        "language_code": language,
+        "location_code": loc_code,
+        "device": (project.get("device") or "desktop").lower(),
+        "os": "windows" if (project.get("device") or "desktop").lower() == "desktop" else "android",
+        "depth": 100,
+    }]
+    r = await client.post(SERP_API, headers=_auth_header(), json=body, timeout=90)
+    r.raise_for_status()
+    return r.json()
+
+
+def _find_position(serp_response: dict, target_domain: str):
+    """Walk DataForSEO SERP result → find first organic hit matching our domain."""
+    tasks = (serp_response or {}).get("tasks", []) or []
+    for t in tasks:
+        for res in (t.get("result") or []):
+            items = res.get("items") or []
+            for it in items:
+                if it.get("type") != "organic":
+                    continue
+                url = it.get("url") or ""
+                if _matches(url, target_domain):
+                    pos = it.get("rank_absolute") or it.get("rank_group")
+                    return pos, url, it.get("title") or ""
+    return None, None, None
+
+
+def _organic_preview(serp_response: dict, limit: int = 20):
+    """Extract top-N organic items (shape close to serper's) for storage."""
+    out = []
+    tasks = (serp_response or {}).get("tasks", []) or []
+    for t in tasks:
+        for res in (t.get("result") or []):
+            for it in (res.get("items") or []):
+                if it.get("type") != "organic":
+                    continue
+                out.append({
+                    "link": it.get("url"),
+                    "title": it.get("title"),
+                    "position": it.get("rank_absolute") or it.get("rank_group"),
+                })
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+async def run_batch(keywords, project, concurrency: int = 4):
+    """keywords: list of (kw_id, keyword). project dict: domain, gl, hl, location, device.
+
+    Returns list of (kw_id, position, url, title, raw_json) — same shape as serper.run_batch,
+    so the runner can treat providers interchangeably."""
+    if not LOGIN or not PASSWORD:
+        raise RuntimeError("DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD not set")
+    sem = asyncio.Semaphore(concurrency)
+    out = []
+    async with httpx.AsyncClient() as client:
+        async def task(kw_id, kw):
+            async with sem:
+                try:
+                    serp = await _serp_one(client, kw, project)
+                    pos, url, title = _find_position(serp, project["domain"])
+                    raw = json.dumps({"organic": _organic_preview(serp)}, ensure_ascii=False)
+                    out.append((kw_id, pos, url, title, raw))
+                except Exception as e:
+                    out.append((kw_id, None, None, f"ERR: {e}", None))
+        await asyncio.gather(*[task(k[0], k[1]) for k in keywords])
+    return out

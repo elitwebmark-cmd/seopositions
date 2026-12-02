@@ -88,8 +88,9 @@ function fillSelects(){
   // Rebuild on target change
   a.innerHTML=''; b.innerHTML='<option value="">— немає —</option>';
   (DATA.snapshots||[]).forEach(s=>{
-    a.add(new Option(s.started_at.slice(0,16), s.id));
-    b.add(new Option(s.started_at.slice(0,16), s.id));
+    const prov = s.provider ? ' · ' + s.provider : '';
+    a.add(new Option(s.started_at.slice(0,16) + prov, s.id));
+    b.add(new Option(s.started_at.slice(0,16) + prov, s.id));
   });
   if(DATA.current_snap) a.value = DATA.current_snap;
   if(DATA.compare_snap) b.value = DATA.compare_snap;

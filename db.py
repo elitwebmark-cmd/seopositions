@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS projects(
   location TEXT DEFAULT 'Ukraine',
   device TEXT DEFAULT 'desktop',
   schedule_cron TEXT DEFAULT '0 6 * * *',
+  provider TEXT DEFAULT 'serper',
   active INTEGER DEFAULT 1,
   created_at TEXT DEFAULT (datetime('now'))
 );
@@ -55,7 +56,8 @@ CREATE TABLE IF NOT EXISTS rankings(
   position INTEGER,
   url TEXT,
   title TEXT,
-  serp_json TEXT
+  serp_json TEXT,
+  provider TEXT DEFAULT 'serper'
 );
 CREATE INDEX IF NOT EXISTS idx_rank_snap ON rankings(snapshot_id);
 CREATE INDEX IF NOT EXISTS idx_rank_kw ON rankings(keyword_id);
@@ -146,6 +148,13 @@ def init_db():
         cols = [r[1] for r in c.execute("PRAGMA table_info(rankings)").fetchall()]
         if "target_id" not in cols:
             c.execute("ALTER TABLE rankings ADD COLUMN target_id INTEGER REFERENCES targets(id)")
+        # Migration: add provider column to projects if missing
+        pcols = [r[1] for r in c.execute("PRAGMA table_info(projects)").fetchall()]
+        if "provider" not in pcols:
+            c.execute("ALTER TABLE projects ADD COLUMN provider TEXT DEFAULT 'serper'")
+        # Migration: add provider column to rankings to track which engine produced it
+        if "provider" not in cols:
+            c.execute("ALTER TABLE rankings ADD COLUMN provider TEXT DEFAULT 'serper'")
         # Create target_id index now that column definitely exists
         c.execute("CREATE INDEX IF NOT EXISTS idx_rank_tgt ON rankings(target_id)")
         # Auto-create a default target per project (from project's location/hl) if none

@@ -3,7 +3,17 @@
 <section class="wrap">
 <header class="page-h"><h1>⚙ {{ project.name }}</h1>
   <div class="actions">
-    <form method="post" action="/admin/project/{{ project.id }}/run"><button class="btn success">▶ Зняти позиції зараз</button></form>
+    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;">
+      <button class="btn success" title="Знімає через провайдер, вибраний у налаштуваннях проєкту ({{ project.provider or 'serper' }})">▶ Зняти ({{ project.provider or 'serper' }})</button>
+    </form>
+    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;">
+      <input type="hidden" name="provider" value="serper">
+      <button class="btn" title="Разовий знімок через Serper.dev (не змінює налаштування)">▶ Serper</button>
+    </form>
+    <form method="post" action="/admin/project/{{ project.id }}/run" style="display:inline;">
+      <input type="hidden" name="provider" value="dataforseo">
+      <button class="btn" title="Разовий знімок через DataForSEO SERP API (не змінює налаштування)">▶ DataForSEO</button>
+    </form>
     <a href="/?project_id={{ project.id }}" class="btn primary">📊 Дешборд</a>
     <form method="post" action="/admin/project/{{ project.id }}/delete" onsubmit="return confirm('Видалити проєкт?')"><button class="btn danger">🗑 Видалити</button></form>
   </div>
@@ -32,6 +42,12 @@
     </select>
   </label>
   <label>Розклад (cron)<input name="schedule_cron" value="{{ project.schedule_cron }}"></label>
+  <label title="Який API використовується для зйому позицій за розкладом">Провайдер SERP
+    <select name="provider">
+      <option value="serper" {% if (project.provider or 'serper')=='serper' %}selected{% endif %}>Serper.dev</option>
+      <option value="dataforseo" {% if project.provider=='dataforseo' %}selected{% endif %}>DataForSEO</option>
+    </select>
+  </label>
   <label>Активний
     <select name="active"><option value="1" {% if project.active %}selected{% endif %}>так</option><option value="0" {% if not project.active %}selected{% endif %}>ні</option></select>
   </label>

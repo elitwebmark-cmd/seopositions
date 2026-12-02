@@ -23,6 +23,12 @@
     <select name="device"><option value="desktop">desktop</option><option value="mobile">mobile</option></select>
   </label>
   <label>Розклад (cron)<input name="schedule_cron" value="0 6 * * *" placeholder="щодня о 06:00"></label>
+  <label title="Який API знімає позиції за розкладом">Провайдер SERP
+    <select name="provider">
+      <option value="serper" selected>Serper.dev</option>
+      <option value="dataforseo">DataForSEO</option>
+    </select>
+  </label>
   <button type="submit" class="btn primary">Створити</button>
 </form>
 </div>
@@ -63,7 +69,7 @@
 <div class="card">
 <h2>Існуючі проєкти</h2>
 <table class="t">
-<thead><tr><th>#</th><th>Назва</th><th>Домен</th><th>gl/hl</th><th>Локація</th><th>Device</th><th>Cron</th><th>Active</th><th></th></tr></thead>
+<thead><tr><th>#</th><th>Назва</th><th>Домен</th><th>gl/hl</th><th>Локація</th><th>Device</th><th>Провайдер</th><th>Cron</th><th>Active</th><th></th></tr></thead>
 <tbody>
 {% for p in projects %}
 <tr>
@@ -73,6 +79,7 @@
   <td>{{ p.gl }}/{{ p.hl }}</td>
   <td>{{ p.location }}</td>
   <td>{{ p.device }}</td>
+  <td><span class="pill">{{ p.provider or 'serper' }}</span></td>
   <td><code>{{ p.schedule_cron }}</code></td>
   <td>{{ '✓' if p.active else '✗' }}</td>
   <td><a href="/?project_id={{ p.id }}" class="link">📊</a></td>

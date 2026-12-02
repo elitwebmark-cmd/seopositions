@@ -132,7 +132,13 @@ async def api_data(pid: int, request: Request, target: Optional[str] = None, sna
         WHERE s.project_id=? AND s.status='done'
         GROUP BY s.id ORDER BY s.started_at
     """, (tgt_id, pid))
-    snaps = db.query("SELECT id, started_at FROM snapshots WHERE project_id=? AND status='done' ORDER BY started_at DESC", (pid,))
+    snaps = db.query("""
+        SELECT s.id, s.started_at,
+          (SELECT r.provider FROM rankings r WHERE r.snapshot_id=s.id LIMIT 1) provider
+        FROM snapshots s
+        WHERE s.project_id=? AND s.status='done'
+        ORDER BY s.started_at DESC
+    """, (pid,))
     return {"keywords": rows, "snapshots": snaps, "history": history, "targets": targets, "current_target": tgt_id, "current_snap": snap_id, "compare_snap": compare}
 
 # ------------ keyword history for chart ------------
@@ -224,11 +230,13 @@ async def admin_project(pid: int, request: Request):
 @app.post("/admin/project/new")
 async def project_new(request: Request, name: str = Form(...), domain: str = Form(...),
                       gl: str = Form("ua"), hl: str = Form("uk"), location: str = Form("Ukraine"),
-                      device: str = Form("desktop"), schedule_cron: str = Form("0 6 * * *")):
+                      device: str = Form("desktop"), schedule_cron: str = Form("0 6 * * *"),
+                      provider: str = Form("serper")):
     require_auth(request)
+    provider = provider if provider in ("serper", "dataforseo") else "serper"
     pid = db.execute(
-        "INSERT INTO projects(name,domain,gl,hl,location,device,schedule_cron) VALUES (?,?,?,?,?,?,?)",
-        (name, domain, gl, hl, location, device, schedule_cron),
+        "INSERT INTO projects(name,domain,gl,hl,location,device,schedule_cron,provider) VALUES (?,?,?,?,?,?,?,?)",
+        (name, domain, gl, hl, location, device, schedule_cron, provider),
     )
     # auto-create first target from the project's location/hl
     lbl = (location or "Ukraine").split(",")[0]
@@ -239,10 +247,12 @@ async def project_new(request: Request, name: str = Form(...), domain: str = For
 @app.post("/admin/project/{pid}/update")
 async def project_update(pid: int, request: Request, name: str = Form(...), domain: str = Form(...),
                           gl: str = Form("ua"), hl: str = Form("uk"), location: str = Form("Ukraine"),
-                          device: str = Form("desktop"), schedule_cron: str = Form(""), active: int = Form(1)):
+                          device: str = Form("desktop"), schedule_cron: str = Form(""),
+                          provider: str = Form("serper"), active: int = Form(1)):
     require_auth(request)
-    db.execute("""UPDATE projects SET name=?, domain=?, gl=?, hl=?, location=?, device=?, schedule_cron=?, active=? WHERE id=?""",
-               (name, domain, gl, hl, location, device, schedule_cron, active, pid))
+    provider = provider if provider in ("serper", "dataforseo") else "serper"
+    db.execute("""UPDATE projects SET name=?, domain=?, gl=?, hl=?, location=?, device=?, schedule_cron=?, provider=?, active=? WHERE id=?""",
+               (name, domain, gl, hl, location, device, schedule_cron, provider, active, pid))
     try: scheduler.remove_job(f"proj_{pid}")
     except: pass
     load_schedules()
@@ -295,10 +305,11 @@ async def kw_del(kid: int, request: Request):
     return RedirectResponse(f"/admin/project/{k['project_id']}", 303)
 
 @app.post("/admin/project/{pid}/run")
-async def run_now(pid: int, request: Request, bg: BackgroundTasks):
+async def run_now(pid: int, request: Request, bg: BackgroundTasks, provider: str = Form("")):
     require_auth(request)
+    override = provider if provider in ("serper", "dataforseo") else None
     async def _wrap():
-        try: await runner.run_snapshot(pid)
+        try: await runner.run_snapshot(pid, provider_override=override)
         except Exception as e: print("run err", e)
     bg.add_task(_wrap)
     return RedirectResponse(f"/admin/project/{pid}", 303)

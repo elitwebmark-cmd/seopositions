@@ -1,9 +1,19 @@
-"""Snapshot runner — scrapes serper for all (target × keyword) pairs."""
+"""Snapshot runner — dispatches to the project's chosen provider (Serper / DataForSEO)
+for every (target × keyword) pair."""
 import asyncio
 from db import tx, one, query
-import serper
+import serper, dataforseo
 
-async def run_snapshot(project_id: int) -> int:
+# Registry: provider id → module exposing run_batch(pairs, project) → list[(kw_id,pos,url,title,raw)]
+PROVIDERS = {
+    "serper": serper,
+    "dataforseo": dataforseo,
+}
+
+def get_provider(name: str):
+    return PROVIDERS.get((name or "serper").lower(), serper)
+
+async def run_snapshot(project_id: int, provider_override: str | None = None) -> int:
     proj = one("SELECT * FROM projects WHERE id=?", (project_id,))
     if not proj:
         raise ValueError(f"project {project_id} not found")
@@ -13,6 +23,8 @@ async def run_snapshot(project_id: int) -> int:
     kws = query("SELECT id, keyword FROM keywords WHERE project_id=? AND active=1", (project_id,))
     if not kws:
         raise ValueError("no active keywords")
+    provider_name = (provider_override or proj["provider"] or "serper").lower()
+    provider_mod = get_provider(provider_name)
     total = len(targets) * len(kws)
     with tx() as c:
         snap_id = c.execute(
@@ -30,14 +42,14 @@ async def run_snapshot(project_id: int) -> int:
                 "device": proj["device"],
             }
             pairs = [(k["id"], k["keyword"]) for k in kws]
-            res = await serper.run_batch(pairs, tgt_proj)
+            res = await provider_mod.run_batch(pairs, tgt_proj)
             for kw_id, pos, url, title, raw in res:
                 all_results.append((tgt["id"], kw_id, pos, url, title, raw))
         with tx() as c:
             for tgt_id, kw_id, pos, url, title, raw in all_results:
                 c.execute(
-                    "INSERT INTO rankings(snapshot_id, keyword_id, target_id, position, url, title, serp_json) VALUES (?,?,?,?,?,?,?)",
-                    (snap_id, kw_id, tgt_id, pos, url, title, raw),
+                    "INSERT INTO rankings(snapshot_id, keyword_id, target_id, position, url, title, serp_json, provider) VALUES (?,?,?,?,?,?,?,?)",
+                    (snap_id, kw_id, tgt_id, pos, url, title, raw, provider_name),
                 )
             c.execute(
                 "UPDATE snapshots SET finished_at=datetime('now'), status='done', done=? WHERE id=?",

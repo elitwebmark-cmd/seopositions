@@ -1,16 +1,19 @@
 # ⚡ Rank Tracker
 
-Онлайн рангтрекер на базі **serper.dev**. FastAPI + SQLite + APScheduler + Chart.js.
+Онлайн рангтрекер з двома провайдерами SERP: **Serper.dev** або **DataForSEO**. FastAPI + SQLite + APScheduler + Chart.js.
 
 ## Можливості
 - Мультипроєкти (сайт, домен, gl, hl, location, device)
+- Два провайдери знімання позицій:
+  - **Serper.dev** (`SERPER_API_KEY`) — швидкий, 1 кредит/запит
+  - **DataForSEO** (`DATAFORSEO_LOGIN` + `DATAFORSEO_PASSWORD`) — Live Google Organic SERP, окрема оплата
+  Провайдер задається на рівні проєкту і використовується за розкладом. Разові знімки можна зробити будь-яким з двох одним кліком.
 - Адмінка: список запитів (bulk-додавання через textarea), налаштування, видалення
-- Автозйом позицій по cron-розкладу + кнопка «▶ Зняти зараз»
+- Автозйом позицій по cron-розкладу + кнопки «▶ Зняти» (за налаштуваннями проєкту) / «▶ Serper» / «▶ DataForSEO»
 - Дешборд: KPI (ТОП 3/10/20/50/100, середня позиція), графік динаміки, таблиця з фільтрами
-- Порівняння двох зрізів A ↔ B (було / стало / Δ)
+- Порівняння двох зрізів A ↔ B (було / стало / Δ); провайдер кожного зрізу видно у назві в dropdown
 - Графік руху позицій по кожному запиту
 - Експорт CSV
-- Captcha-free: використовує офіційний Serper API
 
 ## Деплой на Railway
 
@@ -23,9 +26,13 @@
 
    | Змінна | Значення |
    |---|---|
-   | `SERPER_API_KEY` | твій ключ з serper.dev |
+   | `SERPER_API_KEY` | твій ключ з serper.dev (обовʼязковий, якщо хоч один проєкт використовує serper) |
+   | `DATAFORSEO_LOGIN` | логін DataForSEO (для провайдера DataForSEO + для об'ємів) |
+   | `DATAFORSEO_PASSWORD` | пароль DataForSEO |
+   | `DATAFORSEO_LOCATION` | за замовчуванням `2804` (Україна); береться, якщо місто проєкту не знайдене в мапі |
    | `ADMIN_PASSWORD` | придумай надійний |
    | `SECRET_KEY` | будь-який довгий рандомний рядок (`openssl rand -hex 32`) |
+   | `TELEGRAM_BOT_TOKEN` | опц. — для Telegram-звітів |
    | `TZ` | `Europe/Kyiv` |
 
 5. Railway авторедеплоїть → відкрий публічний URL → `/login` → введи ADMIN_PASSWORD.
