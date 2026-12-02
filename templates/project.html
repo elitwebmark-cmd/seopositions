@@ -116,11 +116,12 @@
 <div class="card">
 <h2>Історія зйомів</h2>
 <table class="t">
-<thead><tr><th>#</th><th>Старт</th><th>Фініш</th><th>Статус</th><th>Готово/Всього</th><th>Помилка</th></tr></thead>
+<thead><tr><th>#</th><th>Старт</th><th>Фініш</th><th>Статус</th><th>Готово/Всього</th><th>Помилка</th><th></th></tr></thead>
 <tbody>
 {% for s in snapshots %}
 <tr><td>{{ s.id }}</td><td>{{ s.started_at }}</td><td>{{ s.finished_at or '-' }}</td>
-<td class="s-{{ s.status }}">{{ s.status }}</td><td>{{ s.done }}/{{ s.total }}</td><td>{{ s.error or '' }}</td></tr>
+<td class="s-{{ s.status }}">{{ s.status }}</td><td>{{ s.done }}/{{ s.total }}</td><td>{{ s.error or '' }}</td>
+<td><form method="post" action="/admin/snapshot/{{ s.id }}/delete" style="display:inline;" onsubmit="return confirm('Видалити цей зріз і всі його позиції?')"><button class="btn-x" title="Видалити зріз">✕</button></form></td></tr>
 {% endfor %}
 </tbody></table>
 </div>
