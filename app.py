@@ -1,9 +1,9 @@
 """FastAPI entry — admin + dashboard."""
-import os, json, secrets
+import os, json, secrets, io, csv
 from datetime import datetime
 from typing import Optional
 from zoneinfo import ZoneInfo
-from fastapi import FastAPI, Request, Form, HTTPException, Depends, BackgroundTasks
+from fastapi import FastAPI, Request, Form, HTTPException, Depends, BackgroundTasks, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -301,6 +301,95 @@ async def refresh_vols(pid: int, request: Request, bg: BackgroundTasks):
         except Exception as e: print("vol err", e)
     bg.add_task(_wrap)
     return RedirectResponse(f"/admin/project/{pid}", 303)
+
+
+def _parse_keywords_file(filename: str, raw: bytes):
+    """Parse uploaded keywords file. Supports .xlsx, .xls, .csv, .txt.
+
+    Returns list of (keyword, tag) tuples. Keyword = column 1, tag = column 2 (optional).
+    Header row is auto-detected and skipped (if first row's col-1 == 'keyword'/'запит'/'key'/'ключ').
+    """
+    name = (filename or "").lower().strip()
+    rows: list[list[str]] = []
+    if name.endswith((".xlsx", ".xlsm", ".xltx")):
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
+        ws = wb.active
+        for r in ws.iter_rows(values_only=True):
+            rows.append(["" if v is None else str(v) for v in r])
+    elif name.endswith(".csv") or name.endswith(".txt"):
+        # Try utf-8 then fall back to cp1251
+        for enc in ("utf-8-sig", "utf-8", "cp1251"):
+            try:
+                text = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            text = raw.decode("utf-8", errors="replace")
+        # Sniff delimiter (comma / semicolon / tab)
+        sample = text[:4096]
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+        except csv.Error:
+            class _D(csv.excel):
+                delimiter = ","
+            dialect = _D
+        for r in csv.reader(io.StringIO(text), dialect=dialect):
+            rows.append([c.strip() for c in r])
+    else:
+        raise HTTPException(400, "Підтримуються лише .xlsx, .csv, .txt")
+
+    if not rows:
+        return []
+    # Strip empty rows
+    rows = [r for r in rows if any((c or "").strip() for c in r)]
+    if not rows:
+        return []
+    # Optional header skip
+    first = (rows[0][0] if rows[0] else "").lower()
+    if first in ("keyword", "запит", "key", "ключ", "фраза"):
+        rows = rows[1:]
+    out = []
+    seen = set()
+    for r in rows:
+        kw = (r[0] if r else "").strip()
+        tag = (r[1].strip() if len(r) > 1 else "")
+        if not kw:
+            continue
+        if kw in seen:
+            continue
+        seen.add(kw)
+        out.append((kw, tag))
+    return out
+
+
+@app.post("/admin/project/{pid}/keywords-upload")
+async def kw_upload(pid: int, request: Request, bg: BackgroundTasks,
+                    file: UploadFile = File(...), tag: str = Form("")):
+    """Bulk-add keywords from an uploaded .xlsx / .csv / .txt file."""
+    require_auth(request)
+    raw = await file.read()
+    pairs = _parse_keywords_file(file.filename, raw)
+    if not pairs:
+        raise HTTPException(400, "Файл не містить ключів або формат не розпізнано")
+    default_tag = (tag or "").strip()
+    added = 0
+    for kw, kw_tag in pairs:
+        final_tag = kw_tag or default_tag
+        try:
+            db.execute("INSERT INTO keywords(project_id, keyword, tag) VALUES (?,?,?)", (pid, kw, final_tag))
+            added += 1
+        except Exception:
+            pass  # likely UNIQUE constraint — keyword already exists in project
+    # Fire-and-forget volume refresh so UI isn't blocked waiting for DataForSEO.
+    async def _refresh():
+        try:
+            await dataforseo.refresh_project_volumes(pid)
+        except Exception as e:
+            print(f"vol fetch err: {e}")
+    bg.add_task(_refresh)
+    return RedirectResponse(f"/admin/project/{pid}?uploaded={added}", 303)
 
 @app.post("/admin/keyword/{kid}/delete")
 async def kw_del(kid: int, request: Request):
