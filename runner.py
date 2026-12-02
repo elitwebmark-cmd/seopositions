@@ -31,6 +31,17 @@ async def run_snapshot(project_id: int, provider_override: str | None = None) ->
             "INSERT INTO snapshots(project_id, total, status) VALUES (?,?,?)",
             (project_id, total, "running"),
         ).lastrowid
+    done_counter = [0]
+    def _bump():
+        """Progress callback — called by the provider after each keyword finishes.
+        Increments `done` in the snapshot row so the UI shows live progress."""
+        done_counter[0] += 1
+        try:
+            with tx() as c:
+                c.execute("UPDATE snapshots SET done=? WHERE id=?", (done_counter[0], snap_id))
+        except Exception:
+            # Don't let a progress-write failure kill the batch.
+            pass
     try:
         all_results = []
         for tgt in targets:
@@ -42,7 +53,7 @@ async def run_snapshot(project_id: int, provider_override: str | None = None) ->
                 "device": proj["device"],
             }
             pairs = [(k["id"], k["keyword"]) for k in kws]
-            res = await provider_mod.run_batch(pairs, tgt_proj)
+            res = await provider_mod.run_batch(pairs, tgt_proj, on_progress=_bump)
             for kw_id, pos, url, title, raw in res:
                 all_results.append((tgt["id"], kw_id, pos, url, title, raw))
         with tx() as c:

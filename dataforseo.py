@@ -196,8 +196,9 @@ def _organic_preview(serp_response: dict, limit: int = 20):
     return out
 
 
-async def run_batch(keywords, project, concurrency: int = 4):
+async def run_batch(keywords, project, concurrency: int = 4, on_progress=None):
     """keywords: list of (kw_id, keyword). project dict: domain, gl, hl, location, device.
+    on_progress(): optional callback invoked after each keyword finishes (success or error).
 
     Returns list of (kw_id, position, url, title, raw_json) — same shape as serper.run_batch,
     so the runner can treat providers interchangeably."""
@@ -215,5 +216,9 @@ async def run_batch(keywords, project, concurrency: int = 4):
                     out.append((kw_id, pos, url, title, raw))
                 except Exception as e:
                     out.append((kw_id, None, None, f"ERR: {e}", None))
+                finally:
+                    if on_progress:
+                        try: on_progress()
+                        except Exception: pass
         await asyncio.gather(*[task(k[0], k[1]) for k in keywords])
     return out

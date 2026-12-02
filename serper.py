@@ -42,8 +42,9 @@ def find_position(serp: dict, target_domain: str):
             return pos, url, item.get("title", "")
     return None, None, None
 
-async def run_batch(keywords, project, concurrency: int = 5):
-    """keywords: list of (kw_id, keyword). Returns list of (kw_id, position, url, title, raw)."""
+async def run_batch(keywords, project, concurrency: int = 5, on_progress=None):
+    """keywords: list of (kw_id, keyword). Returns list of (kw_id, position, url, title, raw).
+    on_progress(): optional callback invoked after each keyword finishes (success or error)."""
     sem = asyncio.Semaphore(concurrency)
     out = []
     async with httpx.AsyncClient() as client:
@@ -55,5 +56,9 @@ async def run_batch(keywords, project, concurrency: int = 5):
                     out.append((kw_id, pos, url, title, json.dumps({"organic": serp.get("organic", [])[:20]}, ensure_ascii=False)))
                 except Exception as e:
                     out.append((kw_id, None, None, f"ERR: {e}", None))
+                finally:
+                    if on_progress:
+                        try: on_progress()
+                        except Exception: pass
         await asyncio.gather(*[task(k[0], k[1]) for k in keywords])
     return out

@@ -114,16 +114,28 @@
 </div>
 
 <div class="card">
-<h2>Історія зйомів</h2>
+<h2>Історія зйомів {% if snapshots|selectattr('status','equalto','running')|list %}<span style="font-size:12px;color:#5A3F8C;font-weight:400;">· автооновлення кожні 5с</span>{% endif %}</h2>
 <table class="t">
-<thead><tr><th>#</th><th>Старт</th><th>Фініш</th><th>Статус</th><th>Готово/Всього</th><th>Помилка</th><th></th></tr></thead>
+<thead><tr><th>#</th><th>Старт</th><th>Фініш</th><th>Статус</th><th>Готово/Всього</th><th>Прогрес</th><th>Помилка</th><th></th></tr></thead>
 <tbody>
 {% for s in snapshots %}
+{% set pct = (s.done * 100 // s.total) if s.total else 0 %}
 <tr><td>{{ s.id }}</td><td>{{ s.started_at }}</td><td>{{ s.finished_at or '-' }}</td>
-<td class="s-{{ s.status }}">{{ s.status }}</td><td>{{ s.done }}/{{ s.total }}</td><td>{{ s.error or '' }}</td>
+<td class="s-{{ s.status }}">{{ s.status }}</td>
+<td><b>{{ s.done }}</b> / {{ s.total }}</td>
+<td style="min-width:120px;">
+  <div style="background:#EDEDED;height:12px;position:relative;overflow:hidden;">
+    <div style="background:{{ '#0F6E56' if s.status=='done' else ('#9F2D26' if s.status=='error' else '#5A3F8C') }};height:100%;width:{{ pct }}%;transition:width .3s;"></div>
+  </div>
+  <div style="font-size:10px;color:#5A5A5A;margin-top:2px;">{{ pct }}%</div>
+</td>
+<td style="font-size:11px;color:#9F2D26;max-width:280px;">{{ s.error or '' }}</td>
 <td><form method="post" action="/admin/snapshot/{{ s.id }}/delete" style="display:inline;" onsubmit="return confirm('Видалити цей зріз і всі його позиції?')"><button class="btn-x" title="Видалити зріз">✕</button></form></td></tr>
 {% endfor %}
 </tbody></table>
 </div>
+{% if snapshots|selectattr('status','equalto','running')|list %}
+<script>setTimeout(()=>location.reload(), 5000);</script>
+{% endif %}
 </section>
 {% endblock %}
