@@ -145,7 +145,7 @@ def _matches(result_url: str, target_domain: str) -> bool:
 
 
 async def _serp_one(client: httpx.AsyncClient, keyword: str, project: dict):
-    """One live SERP request. Returns parsed response dict (DataForSEO shape)."""
+    """One live SERP request. Returns (parsed response dict, debug dict)."""
     language = LANG_MAP.get((project.get("hl") or "uk").lower(), "uk")
     loc_code = location_to_code(project.get("location") or "Ukraine")
     body = [{
@@ -158,7 +158,24 @@ async def _serp_one(client: httpx.AsyncClient, keyword: str, project: dict):
     }]
     r = await client.post(SERP_API, headers=_auth_header(), json=body, timeout=90)
     r.raise_for_status()
-    return r.json()
+    data = r.json()
+    dbg = {
+        "sent_location_code": loc_code,
+        "sent_language_code": language,
+        "sent_device": body[0]["device"],
+        "api_status_code": data.get("status_code"),
+        "api_status_message": data.get("status_message"),
+    }
+    tasks = data.get("tasks") or []
+    if tasks:
+        t0 = tasks[0] or {}
+        dbg["task_status_code"] = t0.get("status_code")
+        dbg["task_status_message"] = t0.get("status_message")
+        res0 = (t0.get("result") or [{}])[0] or {}
+        dbg["items_count"] = res0.get("items_count")
+        dbg["se_results_count"] = res0.get("se_results_count")
+        dbg["item_types"] = res0.get("item_types")
+    return data, dbg
 
 
 def _find_position(serp_response: dict, target_domain: str):
@@ -166,19 +183,32 @@ def _find_position(serp_response: dict, target_domain: str):
 
     We prefer `rank_group` (position among organic only) over `rank_absolute` (position
     counting ads, featured snippets, PAA, map pack, images, etc.) so numbers are
-    comparable to Serper's organic position."""
+    comparable to Serper's organic position.
+
+    Returns (pos, url, title, diag) where diag is a dict with debug info:
+        organic_count, first_organic_domains, matched (bool)
+    """
     tasks = (serp_response or {}).get("tasks", []) or []
+    organic_domains_seen = []
+    organic_count = 0
+    found = None
     for t in tasks:
         for res in (t.get("result") or []):
             items = res.get("items") or []
             for it in items:
                 if it.get("type") != "organic":
                     continue
+                organic_count += 1
                 url = it.get("url") or ""
-                if _matches(url, target_domain):
+                if len(organic_domains_seen) < 5:
+                    organic_domains_seen.append(_domain_of(url))
+                if found is None and _matches(url, target_domain):
                     pos = it.get("rank_group") or it.get("rank_absolute")
-                    return pos, url, it.get("title") or ""
-    return None, None, None
+                    found = (pos, url, it.get("title") or "")
+    diag = {"organic_count": organic_count, "first_organic_domains": organic_domains_seen, "matched": found is not None}
+    if found:
+        return found[0], found[1], found[2], diag
+    return None, None, None, diag
 
 
 def _organic_preview(serp_response: dict, limit: int = 20):
@@ -214,9 +244,14 @@ async def run_batch(keywords, project, concurrency: int = 4, on_progress=None):
         async def task(kw_id, kw):
             async with sem:
                 try:
-                    serp = await _serp_one(client, kw, project)
-                    pos, url, title = _find_position(serp, project["domain"])
-                    raw = json.dumps({"organic": _organic_preview(serp)}, ensure_ascii=False)
+                    serp, dbg = await _serp_one(client, kw, project)
+                    pos, url, title, diag = _find_position(serp, project["domain"])
+                    raw = json.dumps({
+                        "organic": _organic_preview(serp),
+                        "request": dbg,
+                        "diag": diag,
+                        "target_domain": project["domain"],
+                    }, ensure_ascii=False)
                     out.append((kw_id, pos, url, title, raw))
                 except Exception as e:
                     out.append((kw_id, None, None, f"ERR: {e}", None))

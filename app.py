@@ -475,6 +475,9 @@ async def debug_rank(rid: int, request: Request):
         "keyword": r["keyword"], "domain": r["domain"],
         "location": r["location"], "hl": r["hl"],
         "stored_position": r["position"], "stored_url": r["url"], "stored_title": r["title"],
+        "request_sent": serp.get("request"),
+        "diag": serp.get("diag"),
+        "target_domain": serp.get("target_domain"),
         "organic_preview": [{"idx": i+1, "link": x.get("link"), "position": x.get("position"), "title": x.get("title")} for i, x in enumerate(organic)]
     }
 
