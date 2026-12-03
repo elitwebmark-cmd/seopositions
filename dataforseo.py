@@ -149,19 +149,39 @@ def _matches(result_url: str, target_domain: str) -> bool:
     return rd == td or rd.endswith("." + td)
 
 
+def _item_real_domain(it: dict) -> str:
+    """Extract the real target domain from a DataForSEO organic item.
+    When the SERP is scraped through Google's redirect, `domain` and `url` point to
+    google.com — but `breadcrumb` (e.g. 'https://elit-web.ua › katalog') and
+    `website_name` (e.g. 'Elit-Web.ua') keep the real destination."""
+    # 1. breadcrumb: "https://elit-web.ua › katalog-shin" — first space-separated token
+    br = (it.get("breadcrumb") or "").strip()
+    if br:
+        first = br.split()[0]  # "https://elit-web.ua"
+        d = _norm_domain(first)
+        if d and d != "google.com" and "." in d:
+            return d
+    # 2. website_name: often already a domain like "Elit-Web.ua"
+    wn = (it.get("website_name") or "").strip().lower()
+    if wn and "." in wn and " " not in wn:
+        return _norm_domain(wn)
+    # 3. domain field — only trust it if it's not the google wrapper
+    d = _norm_domain(it.get("domain") or "")
+    if d and d != "google.com":
+        return d
+    # 4. url — only if not google-wrapped
+    u = it.get("url") or ""
+    if "google.com/goto" not in u:
+        return _domain_of(u)
+    return ""
+
+
 def _matches_item(it: dict, target_domain: str) -> bool:
-    """Match an organic item against our target domain.
-    DataForSEO wraps `url` in google.com/goto?... so we prefer the clean `domain` field."""
     td = _norm_domain(target_domain)
     if not td:
         return False
-    # Prefer the clean domain field (not wrapped in google redirect)
-    for key in ("domain", "breadcrumb"):
-        d = _norm_domain(it.get(key) or "")
-        if d and (d == td or d.endswith("." + td)):
-            return True
-    # Fallback to url parsing (works only when url is not google-wrapped)
-    return _matches(it.get("url") or "", target_domain)
+    rd = _item_real_domain(it)
+    return rd == td or (rd and rd.endswith("." + td))
 
 
 async def _serp_one(client: httpx.AsyncClient, keyword: str, project: dict):
@@ -220,10 +240,13 @@ def _find_position(serp_response: dict, target_domain: str):
                     continue
                 organic_count += 1
                 if len(organic_domains_seen) < 5:
-                    organic_domains_seen.append(it.get("domain") or _domain_of(it.get("url") or ""))
+                    organic_domains_seen.append(_item_real_domain(it) or it.get("domain") or "")
                 if found is None and _matches_item(it, target_domain):
                     pos = it.get("rank_group") or it.get("rank_absolute")
-                    found = (pos, it.get("url") or "", it.get("title") or "")
+                    # Prefer breadcrumb URL (real page) over google-wrapped url
+                    br = (it.get("breadcrumb") or "").split()[0] if it.get("breadcrumb") else ""
+                    real_url = br or it.get("url") or ""
+                    found = (pos, real_url, it.get("title") or "")
     diag = {"organic_count": organic_count, "first_organic_domains": organic_domains_seen, "matched": found is not None}
     if found:
         return found[0], found[1], found[2], diag
@@ -239,9 +262,10 @@ def _organic_preview(serp_response: dict, limit: int = 20):
             for it in (res.get("items") or []):
                 if it.get("type") != "organic":
                     continue
+                br = (it.get("breadcrumb") or "").split()[0] if it.get("breadcrumb") else ""
                 out.append({
-                    "link": it.get("url"),
-                    "domain": it.get("domain"),
+                    "link": br or it.get("url"),
+                    "domain": _item_real_domain(it) or it.get("domain"),
                     "title": it.get("title"),
                     "position": it.get("rank_group") or it.get("rank_absolute"),
                 })
