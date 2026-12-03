@@ -135,13 +135,33 @@ def _domain_of(url: str) -> str:
         return ""
 
 
+def _norm_domain(d: str) -> str:
+    d = (d or "").lower().strip()
+    if d.startswith("http"):
+        try: d = urlparse(d).netloc
+        except Exception: pass
+    return d[4:] if d.startswith("www.") else d
+
+
 def _matches(result_url: str, target_domain: str) -> bool:
-    td = target_domain.lower().strip()
-    if td.startswith("http"):
-        td = urlparse(td).netloc
-    td = td[4:] if td.startswith("www.") else td
+    td = _norm_domain(target_domain)
     rd = _domain_of(result_url)
     return rd == td or rd.endswith("." + td)
+
+
+def _matches_item(it: dict, target_domain: str) -> bool:
+    """Match an organic item against our target domain.
+    DataForSEO wraps `url` in google.com/goto?... so we prefer the clean `domain` field."""
+    td = _norm_domain(target_domain)
+    if not td:
+        return False
+    # Prefer the clean domain field (not wrapped in google redirect)
+    for key in ("domain", "breadcrumb"):
+        d = _norm_domain(it.get(key) or "")
+        if d and (d == td or d.endswith("." + td)):
+            return True
+    # Fallback to url parsing (works only when url is not google-wrapped)
+    return _matches(it.get("url") or "", target_domain)
 
 
 async def _serp_one(client: httpx.AsyncClient, keyword: str, project: dict):
@@ -199,12 +219,11 @@ def _find_position(serp_response: dict, target_domain: str):
                 if it.get("type") != "organic":
                     continue
                 organic_count += 1
-                url = it.get("url") or ""
                 if len(organic_domains_seen) < 5:
-                    organic_domains_seen.append(_domain_of(url))
-                if found is None and _matches(url, target_domain):
+                    organic_domains_seen.append(it.get("domain") or _domain_of(it.get("url") or ""))
+                if found is None and _matches_item(it, target_domain):
                     pos = it.get("rank_group") or it.get("rank_absolute")
-                    found = (pos, url, it.get("title") or "")
+                    found = (pos, it.get("url") or "", it.get("title") or "")
     diag = {"organic_count": organic_count, "first_organic_domains": organic_domains_seen, "matched": found is not None}
     if found:
         return found[0], found[1], found[2], diag
@@ -222,6 +241,7 @@ def _organic_preview(serp_response: dict, limit: int = 20):
                     continue
                 out.append({
                     "link": it.get("url"),
+                    "domain": it.get("domain"),
                     "title": it.get("title"),
                     "position": it.get("rank_group") or it.get("rank_absolute"),
                 })
