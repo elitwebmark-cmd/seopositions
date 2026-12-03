@@ -162,7 +162,11 @@ async def _serp_one(client: httpx.AsyncClient, keyword: str, project: dict):
 
 
 def _find_position(serp_response: dict, target_domain: str):
-    """Walk DataForSEO SERP result → find first organic hit matching our domain."""
+    """Walk DataForSEO SERP result → find first organic hit matching our domain.
+
+    We prefer `rank_group` (position among organic only) over `rank_absolute` (position
+    counting ads, featured snippets, PAA, map pack, images, etc.) so numbers are
+    comparable to Serper's organic position."""
     tasks = (serp_response or {}).get("tasks", []) or []
     for t in tasks:
         for res in (t.get("result") or []):
@@ -172,7 +176,7 @@ def _find_position(serp_response: dict, target_domain: str):
                     continue
                 url = it.get("url") or ""
                 if _matches(url, target_domain):
-                    pos = it.get("rank_absolute") or it.get("rank_group")
+                    pos = it.get("rank_group") or it.get("rank_absolute")
                     return pos, url, it.get("title") or ""
     return None, None, None
 
@@ -189,7 +193,7 @@ def _organic_preview(serp_response: dict, limit: int = 20):
                 out.append({
                     "link": it.get("url"),
                     "title": it.get("title"),
-                    "position": it.get("rank_absolute") or it.get("rank_group"),
+                    "position": it.get("rank_group") or it.get("rank_absolute"),
                 })
                 if len(out) >= limit:
                     return out
