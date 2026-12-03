@@ -478,7 +478,8 @@ async def debug_rank(rid: int, request: Request):
         "request_sent": serp.get("request"),
         "diag": serp.get("diag"),
         "target_domain": serp.get("target_domain"),
-        "organic_preview": [{"idx": i+1, "link": x.get("link"), "position": x.get("position"), "title": x.get("title")} for i, x in enumerate(organic)]
+        "raw_first_items": serp.get("raw_first_items"),
+        "organic_preview": [{"idx": i+1, "link": x.get("link"), "domain": x.get("domain"), "position": x.get("position"), "title": x.get("title")} for i, x in enumerate(organic)]
     }
 
 @app.get("/admin/debug/snapshot/{sid}")

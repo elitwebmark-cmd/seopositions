@@ -266,8 +266,16 @@ async def run_batch(keywords, project, concurrency: int = 4, on_progress=None):
                 try:
                     serp, dbg = await _serp_one(client, kw, project)
                     pos, url, title, diag = _find_position(serp, project["domain"])
+                    # Grab raw first 3 organic items to inspect what fields DataForSEO actually returns
+                    raw_items = []
+                    for t in (serp.get("tasks") or []):
+                        for res in (t.get("result") or []):
+                            for it in (res.get("items") or []):
+                                if it.get("type") == "organic" and len(raw_items) < 3:
+                                    raw_items.append(it)
                     raw = json.dumps({
                         "organic": _organic_preview(serp),
+                        "raw_first_items": raw_items,
                         "request": dbg,
                         "diag": diag,
                         "target_domain": project["domain"],
